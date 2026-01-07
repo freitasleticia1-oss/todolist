@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minhas Metas - Habit Tracker</title>
+    
+    <!-- 1. Carrega o Tailwind CSS para o design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. Carrega React e ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- 3. Carrega o Babel para traduzir o código React no navegador -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .animate-in { animation: fadeIn 0.3s ease-out; }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <!-- O App será injetado aqui -->
+    <div id="root"></div>
+
+    <!-- 4. Nosso Código do App (IMPORTANTE: type="text/babel") -->
+    <script type="text/babel" data-type="module">
+        // Importando do CDN (Necessário para funcionar direto no navegador sem instalação)
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js';
+        import { 
+            getAuth, 
+            signInWithEmailAndPassword, 
+            createUserWithEmailAndPassword, 
+            signOut, 
+            onAuthStateChanged 
+        } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
+        import { 
+            getFirestore, 
+            collection, 
+            addDoc, 
+            deleteDoc, 
+            doc, 
+            onSnapshot, 
+            setDoc 
+        } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
+
+        // --- SUAS CONFIGURAÇÕES DO FIREBASE ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyC4oTXDu0pzTV6XWnAxZZV-0HKbzAhdAYY",
+            authDomain: "dodolist-663f2.firebaseapp.com",
+            projectId: "dodolist-663f2",
+            storageBucket: "dodolist-663f2.firebasestorage.app",
+            messagingSenderId: "675932656768",
+            appId: "1:675932656768:web:fe6d4438269d8d795c4265",
+            measurementId: "G-LQSSDM0P6V"
+        };
+
+        // Inicializa Firebase
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        const { useState, useEffect } = React;
+
+        // --- ÍCONES SVG ---
+        // Usamos SVG manual para não depender de pacotes externos que quebram no navegador
+        const Icon = ({ path, className, onClick }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} onClick={onClick}>
+                {path}
+            </svg>
+        );
+
+        const Icons = {
+            CheckCircle: (props) => <Icon {...props} path={<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></>} />,
+            Circle: (props) => <Icon {...props} path={<circle cx="12" cy="12" r="10"/>} />,
+            Plus: (props) => <Icon {...props} path={<><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>} />,
+            LogOut: (props) => <Icon {...props} path={<><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></>} />,
+            Trash2: (props) => <Icon {...props} path={<><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></>} />,
+            ChevronLeft: (props) => <Icon {...props} path={<polyline points="15 18 9 12 15 6"/>} />,
+            ChevronRight: (props) => <Icon {...props} path={<polyline points="9 18 15 12 9 6"/>} />,
+            TrendingUp: (props) => <Icon {...props} path={<><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></>} />,
+            X: (props) => <Icon {...props} path={<><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>} />,
+        };
+
+        // --- COMPONENTES UI ---
+        const Button = ({ children, onClick, variant = 'primary', className = '', type = 'button', disabled }) => {
+            const baseStyle = "px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed";
+            const variants = {
+                primary: "bg-indigo-600 text-white hover:bg-indigo-700 shadow-md shadow-indigo-200",
+                secondary: "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50",
+            };
+            return <button type={type} onClick={onClick} disabled={disabled} className={`${baseStyle} ${variants[variant] || variants.primary} ${className}`}>{children}</button>;
+        };
+
+        const Input = ({ label, type = "text", value, onChange, placeholder, required = false }) => (
+            <div className="mb-4">
+                {label && <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>}
+                <input type={type} value={value} onChange={onChange} placeholder={placeholder} required={required}
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none transition-all" />
+            </div>
+        );
+
+        const Modal = ({ isOpen, onClose, title, children }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in">
+                    <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+                        <div className="flex justify-between items-center p-4 border-b border-gray-100 shrink-0">
+                            <h3 className="text-lg font-semibold text-gray-800">{title}</h3>
+                            <button onClick={onClose} className="p-1 rounded-full hover:bg-gray-100 text-gray-500"><Icons.X size={20} /></button>
+                        </div>
+                        <div className="p-4 overflow-y-auto">{children}</div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- TELAS ---
+        const AuthScreen = () => {
+            const [isLogin, setIsLogin] = useState(true);
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [error, setError] = useState('');
+            const [loading, setLoading] = useState(false);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setError('');
+                setLoading(true);
+                try {
+                    if (isLogin) await signInWithEmailAndPassword(auth, email, password);
+                    else await createUserWithEmailAndPassword(auth, email, password);
+                } catch (err) {
+                    setError(err.message.includes('auth/') ? 'Erro de autenticação/senha fraca.' : err.message);
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-8">
+                        <div className="text-center mb-8">
+                            <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                                <Icons.TrendingUp className="text-indigo-600" />
+                            </div>
+                            <h1 className="text-2xl font-bold text-gray-800">Minhas Metas</h1>
+                        </div>
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                            <Input label="Senha" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                            {error && <p className="text-red-500 text-sm text-center">{error}</p>}
+                            <Button type="submit" className="w-full" disabled={loading}>{loading ? '...' : (isLogin ? 'Entrar' : 'Criar Conta')}</Button>
+                        </form>
+                        <div className="mt-6 text-center">
+                            <button onClick={() => setIsLogin(!isLogin)} className="text-sm text-indigo-600 font-medium">
+                                {isLogin ? 'Criar conta' : 'Já tenho conta'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [user, setUser] = useState(null);
+            const [view, setView] = useState('today');
+            const [tasks, setTasks] = useState([]);
+            const [history, setHistory] = useState({});
+            const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+            const [isDayDetailsOpen, setIsDayDetailsOpen] = useState(false);
+            const [selectedDate, setSelectedDate] = useState(new Date());
+
+            useEffect(() => {
+                const unsubscribe = onAuthStateChanged(auth, (u) => setUser(u));
+                return () => unsubscribe();
+            }, []);
+
+            useEffect(() => {
+                if (!user) return;
+                // Carrega tarefas
+                const unsubTasks = onSnapshot(collection(db, 'users', user.uid, 'tasks'), (snap) => {
+                    setTasks(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+                });
+                // Carrega histórico
+                const unsubHistory = onSnapshot(collection(db, 'users', user.uid, 'history'), (snap) => {
+                    const h = {};
+                    snap.docs.forEach(d => h[d.id] = d.data());
+                    setHistory(h);
+                });
+                return () => { unsubTasks(); unsubHistory(); };
+            }, [user]);
+
+            const formatDateKey = (date) => date.toISOString().split('T')[0];
+
+            const handleAddTask = async (data) => {
+                await addDoc(collection(db, 'users', user.uid, 'tasks'), { ...data, createdAt: new Date().toISOString() });
+                setIsAddModalOpen(false);
+            };
+
+            const toggleTask = async (taskId, date) => {
+                const dateKey = formatDateKey(date);
+                const dayH = history[dateKey] || { completed: [] };
+                const isDone = dayH.completed?.includes(taskId);
+                const newCompleted = isDone ? dayH.completed.filter(id => id !== taskId) : [...(dayH.completed || []), taskId];
+                
+                const tasksForDay = getTasksForDate(date);
+                const pct = tasksForDay.length > 0 ? Math.round((newCompleted.length / tasksForDay.length) * 100) : 0;
+
+                await setDoc(doc(db, 'users', user.uid, 'history', dateKey), {
+                    completed: newCompleted,
+                    percentage: pct
+                }, { merge: true });
+            };
+
+            const getTasksForDate = (date) => {
+                const day = date.getDay();
+                const dateStr = formatDateKey(date);
+                return tasks.filter(t => t.type === 'recurrent' ? t.days.includes(day) : t.date === dateStr);
+            };
+
+            const handleDelete = async (id) => {
+                if(confirm("Excluir meta?")) await deleteDoc(doc(db, 'users', user.uid, 'tasks', id));
+            };
+
+            // Progress Ring
+            const ProgressRing = ({ percent }) => {
+                const r = 40, c = r * 2 * Math.PI, off = c - (percent / 100) * c;
+                return (
+                    <div className="relative flex items-center justify-center">
+                        <svg width="100" height="100" className="transform -rotate-90">
+                            <circle cx="50" cy="50" r={r} stroke="#E5E7EB" strokeWidth="8" fill="transparent" />
+                            <circle cx="50" cy="50" r={r} stroke="#4F46E5" strokeWidth="8" fill="transparent" strokeDasharray={c} strokeDashoffset={off} strokeLinecap="round" className="transition-all duration-1000" />
+                        </svg>
+                        <div className="absolute text-xl font-bold text-gray-800">{percent}%</div>
+                    </div>
+                );
+            };
+
+            // Calendar
+            const CalendarView = () => {
+                const [curr, setCurr] = useState(new Date());
+                const year = curr.getFullYear(), month = curr.getMonth();
+                const daysInMonth = new Date(year, month + 1, 0).getDate();
+                const firstDay = new Date(year, month, 1).getDay();
+
+                const renderDays = () => {
+                    const slots = [...Array(firstDay).fill(null), ...Array.from({length: daysInMonth}, (_, i) => i + 1)];
+                    return slots.map((d, i) => {
+                        if(!d) return <div key={i} className="h-14"></div>;
+                        const date = new Date(year, month, d);
+                        const key = formatDateKey(date);
+                        const hist = history[key];
+                        const pct = hist ? hist.percentage : 0;
+                        
+                        let color = "bg-gray-50 text-gray-700";
+                        if(hist) {
+                            if(pct === 100) color = "bg-green-500 text-white";
+                            else if(pct >= 50) color = "bg-orange-500 text-white";
+                            else if(pct > 0) color = "bg-yellow-400 text-yellow-900";
+                            else color = "bg-red-500 text-white";
+                        }
+                        
+                        return (
+                            <button key={i} onClick={() => { setSelectedDate(date); setIsDayDetailsOpen(true); }}
+                                className={`h-14 rounded-lg flex flex-col items-center justify-center ${color} transition hover:scale-105`}>
+                                <span className="text-sm font-bold">{d}</span>
+                            </button>
+                        );
+                    });
+                };
+
+                return (
+                    <div>
+                        <div className="flex justify-between mb-4 items-center">
+                            <button onClick={() => setCurr(new Date(year, month - 1))} className="p-2"><Icons.ChevronLeft/></button>
+                            <h2 className="font-bold capitalize">{curr.toLocaleDateString('pt-BR', {month:'long', year:'numeric'})}</h2>
+                            <button onClick={() => setCurr(new Date(year, month + 1))} className="p-2"><Icons.ChevronRight/></button>
+                        </div>
+                        <div className="grid grid-cols-7 gap-2">{renderDays()}</div>
+                    </div>
+                );
+            };
+
+            // Add Form
+            const AddTaskForm = () => {
+                const [title, setTitle] = useState('');
+                const [type, setType] = useState('recurrent');
+                const [days, setDays] = useState([1,2,3,4,5]);
+                const [date, setDate] = useState(formatDateKey(new Date()));
+
+                const toggleDay = (d) => setDays(days.includes(d) ? days.filter(x => x!==d) : [...days, d]);
+
+                return (
+                    <div className="space-y-4">
+                        <Input label="Meta" value={title} onChange={e => setTitle(e.target.value)} placeholder="Ex: Academia" />
+                        <div className="flex gap-2 mb-2">
+                            <button onClick={() => setType('recurrent')} className={`flex-1 py-2 rounded ${type==='recurrent'?'bg-indigo-100 text-indigo-700':'bg-gray-100'}`}>Recorrente</button>
+                            <button onClick={() => setType('onetime')} className={`flex-1 py-2 rounded ${type==='onetime'?'bg-indigo-100 text-indigo-700':'bg-gray-100'}`}>Data Fixa</button>
+                        </div>
+                        {type === 'recurrent' ? (
+                            <div className="flex justify-between">
+                                {['D','S','T','Q','Q','S','S'].map((l, i) => (
+                                    <button key={i} onClick={() => toggleDay(i)} className={`w-8 h-8 rounded-full ${days.includes(i)?'bg-indigo-600 text-white':'bg-gray-200'}`}>{l}</button>
+                                ))}
+                            </div>
+                        ) : (
+                            <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
+                        )}
+                        <Button onClick={() => handleAddTask({ title, type, days, date })} className="w-full">Salvar</Button>
+                    </div>
+                );
+            };
+
+            const TaskList = ({ date }) => {
+                const list = getTasksForDate(date);
+                const key = formatDateKey(date);
+                const done = history[key]?.completed || [];
+
+                if(list.length === 0) return <p className="text-center text-gray-500 py-4">Sem tarefas.</p>;
+
+                return (
+                    <div className="space-y-2">
+                        {list.map(t => {
+                            const isDone = done.includes(t.id);
+                            return (
+                                <div key={t.id} className={`flex items-center p-3 rounded-lg border ${isDone ? 'bg-green-50 border-green-200' : 'bg-white'}`}>
+                                    <button onClick={() => toggleTask(t.id, date)} className="mr-3">
+                                        {isDone ? <Icons.CheckCircle className="text-green-500" /> : <Icons.Circle className="text-gray-300" />}
+                                    </button>
+                                    <span className={`flex-1 ${isDone ? 'line-through text-gray-400' : ''}`}>{t.title}</span>
+                                    {!isDone && <button onClick={() => handleDelete(t.id)}><Icons.Trash2 className="text-gray-300 hover:text-red-500" size={16} /></button>}
+                                </div>
+                            );
+                        })}
+                    </div>
+                );
+            };
+
+            if (!user) return <AuthScreen />;
+
+            return (
+                <div className="max-w-md mx-auto min-h-screen bg-white shadow-xl flex flex-col">
+                    <div className="bg-indigo-600 p-6 rounded-b-3xl text-white shadow-lg">
+                        <div className="flex justify-between mb-4">
+                            <h1 className="text-2xl font-bold">Olá!</h1>
+                            <button onClick={() => signOut(auth)}><Icons.LogOut/></button>
+                        </div>
+                        <div className="bg-white rounded-2xl p-4 text-gray-800 flex justify-center shadow">
+                            <ProgressRing percent={view==='today' ? (history[formatDateKey(new Date())]?.percentage || 0) : 0} />
+                        </div>
+                    </div>
+
+                    <div className="flex-1 p-6">
+                        <div className="flex bg-gray-100 p-1 rounded-lg mb-6">
+                            <button onClick={() => setView('today')} className={`flex-1 py-2 rounded ${view==='today'?'bg-white shadow text-indigo-600':''}`}>Hoje</button>
+                            <button onClick={() => setView('calendar')} className={`flex-1 py-2 rounded ${view==='calendar'?'bg-white shadow text-indigo-600':''}`}>Calendário</button>
+                        </div>
+                        {view === 'today' ? <TaskList date={new Date()} /> : <CalendarView />}
+                    </div>
+
+                    <div className="fixed bottom-6 right-6 md:absolute">
+                        <button onClick={() => setIsAddModalOpen(true)} className="w-14 h-14 bg-indigo-600 rounded-full flex items-center justify-center text-white shadow-lg hover:scale-110 transition">
+                            <Icons.Plus size={28} />
+                        </button>
+                    </div>
+
+                    <Modal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} title="Nova Tarefa"><AddTaskForm/></Modal>
+                    <Modal isOpen={isDayDetailsOpen} onClose={() => setIsDayDetailsOpen(false)} title="Detalhes"><TaskList date={selectedDate}/></Modal>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
